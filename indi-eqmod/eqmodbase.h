@@ -33,6 +33,7 @@
 #include <memory>
 
 #include <libnova/ln_types.h>
+#include <connectionplugins/connectionserial.h>
 
 typedef struct SyncData
 {
@@ -137,6 +138,12 @@ class EQMod : public INDI::Telescope, public INDI::GuiderInterface
         INDI::PropertyNumber   PulseLimitsNP       {INDI::Property()};
         // User override of the motor controller steps/360 for mounts with modified gearing
         INDI::PropertyNumber   CustomSteps360NP    {2};
+        INDI::PropertySwitch   TxThrottleSP        {2};
+        enum
+        {
+            TX_THROTTLE_OFF,
+            TX_THROTTLE_ON
+        };
 
         enum Hemisphere
         {
@@ -273,6 +280,25 @@ class EQMod : public INDI::Telescope, public INDI::GuiderInterface
         double getLatitude();
         double getJulianDate();
         double getLst(double jd, double lng);
+
+        bool isSerialConnectionActive()
+        {
+            return serialConnection != nullptr && getActiveConnection() == serialConnection;
+        }
+
+        uint64_t getSerialFrameDurationNs()
+        {
+            if (!isSerialConnectionActive())
+                return 0;
+
+            const uint32_t baud = serialConnection->baud();
+            if (baud == 0)
+                return 0;
+
+            const uint32_t bits = serialConnection->getWordSize() + serialConnection->getParity() +
+                                  serialConnection->getStopBits() + 1;
+            return (static_cast<uint64_t>(bits) * 1000000000ULL) / baud;
+       }
 
         std::unique_ptr<EQModSimulator> simulator;
 

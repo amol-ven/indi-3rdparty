@@ -24,6 +24,7 @@
 #include <termios.h>
 #include <cmath>
 #include <cstring>
+#include <cerrno>
 
 Skywatcher::Skywatcher(EQMod *t)
 {
@@ -1831,12 +1832,38 @@ bool Skywatcher::dispatch_command(SkywatcherCommand cmd, SkywatcherAxis axis, ch
                      SkywatcherTrailingChar);
 
         int nbytes_written = 0;
+        uint64_t byte_delay_ns = 0;
         if (!isSimulation())
         {
             int err_code = 0;
             tcflush(PortFD, TCIOFLUSH);
 
-            if ((err_code = tty_write_string(PortFD, command, &nbytes_written)) != TTY_OK)
+            //if ((err_code = tty_write_string(PortFD, command, &nbytes_written)) != TTY_OK)
+            byte_delay_ns = (m_ThrottleTX && telescope) ? telescope->getSerialFrameDurationNs() : 0;
+            if (byte_delay_ns > 0)
+            {
+                const timespec byte_delay { static_cast<time_t>(byte_delay_ns / 1000000000ULL),
+                                            static_cast<long>(byte_delay_ns % 1000000000ULL) };
+
+                const size_t cmd_len = strlen(command);
+                for (size_t idx = 0; idx < cmd_len; idx++)
+                {
+                    int written = 0;
+                    err_code = tty_write(PortFD, &command[idx], 1, &written);
+                    if (err_code != TTY_OK)
+                        break;
+                    nbytes_written += written;
+
+                    timespec rem = byte_delay;
+                    while (nanosleep(&rem, &rem) == -1 && errno == EINTR) {}
+                }
+            }
+            else
+            {
+                err_code = tty_write_string(PortFD, command, &nbytes_written);
+            }
+
+            if (err_code != TTY_OK)
             {
                 if (i == EQMOD_MAX_RETRY - 1)
                 {
@@ -1860,10 +1887,14 @@ bool Skywatcher::dispatch_command(SkywatcherCommand cmd, SkywatcherAxis axis, ch
         }
 
         //if (INDI::Logger::debugSerial(cmd)) {
-        command[nbytes_written - 1] = '\0'; //hmmm, remove \r, the  SkywatcherTrailingChar
-        DEBUGF(telescope->DBG_COMM, "dispatch_command: \"%s\", %d bytes written", command, nbytes_written);
+        if (nbytes_written > 0)
+            command[nbytes_written - 1] = '\0'; //hmmm, remove \r, the  SkywatcherTrailingChar
+        if (byte_delay_ns > 0)
+            DEBUGF(telescope->DBG_COMM, "dispatch_command: \"%s\", %d bytes written (TX throttled: %llu us/byte)",
+                   command, nbytes_written, static_cast<unsigned long long>(byte_delay_ns / 1000ULL));
+        else
+            DEBUGF(telescope->DBG_COMM, "dispatch_command: \"%s\", %d bytes written", command, nbytes_written);
         debugnextread = true;
-
         try
         {
             if (read_eqmod())

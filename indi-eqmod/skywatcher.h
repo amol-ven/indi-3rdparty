@@ -153,6 +153,10 @@ class Skywatcher
         bool GetSnapPort2Status();
 
         void setPortFD(int value);
+        void setThrottleTX(bool enabled)
+        {
+            m_ThrottleTX = enabled;
+        }
 
     private:
         // Official Skywatcher Protocol
@@ -348,6 +352,7 @@ class Skywatcher
         bool debugnextread;
         EQMod *telescope;
         bool reconnect;
+        bool m_ThrottleTX { false };
 
         // Backlash
         uint32_t Backlash[NUMBER_OF_SKYWATCHERAXIS];

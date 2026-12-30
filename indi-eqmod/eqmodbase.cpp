@@ -270,6 +270,11 @@ bool EQMod::initProperties()
     CustomSteps360NP[1].fill("DE_STEPS360", "DE Steps/360", "%.0f", 0, 16777215, 1, 0);
     CustomSteps360NP.fill(getDeviceName(), "CUSTOM_STEPS360", "Custom Gearing", "Firmware", IP_RW, 0, IPS_IDLE);
 
+    TxThrottleSP[TX_THROTTLE_OFF].fill("TX_THROTTLE_OFF", "Off (burst TX)", ISS_ON);
+    TxThrottleSP[TX_THROTTLE_ON].fill("TX_THROTTLE_ON", "On (paced TX)", ISS_OFF);
+    TxThrottleSP.fill(getDeviceName(), "TX_THROTTLE", "Serial TX Throttle", OPTIONS_TAB, IP_RW, ISR_1OFMANY, 0,
+                  IPS_IDLE);
+
     initSlewRates();
 
     AddTrackMode("TRACK_SIDEREAL", "Sidereal", true);
@@ -321,6 +326,11 @@ void EQMod::ISGetProperties(const char *dev)
     defineProperty(CustomSteps360NP);
     if (!isConnected())
         loadConfig(true, CustomSteps360NP.getName());
+
+    if (dev == nullptr || strcmp(dev, getDeviceName()) == 0)
+    {
+        defineProperty(TxThrottleSP);
+    }
 
     if (isConnected())
     {
@@ -712,6 +722,8 @@ bool EQMod::Handshake()
 
         mount->setPortFD(PortFD);
         mount->Handshake();
+        mount->setThrottleTX(isSerialConnectionActive() &&
+                            TxThrottleSP[TX_THROTTLE_ON].getState() == ISS_ON);
         // Mount initialisation is in updateProperties as it sets directly Indi properties which should be defined
     }
     catch (EQModError &e)
@@ -2678,6 +2690,18 @@ bool EQMod::ISNewSwitch(const char *dev, const char *name, ISState *states, char
             return true;
         }
 
+        if (TxThrottleSP.isNameMatch(name))
+        {
+            TxThrottleSP.update(states, names, n);
+            if (mount)
+                mount->setThrottleTX(isSerialConnectionActive() &&
+                         TxThrottleSP[TX_THROTTLE_ON].getState() == ISS_ON);
+            TxThrottleSP.setState(IPS_OK);
+            TxThrottleSP.apply();
+            saveConfig(TxThrottleSP);
+            return true;
+        }
+
         if (strcmp(name, "USEBACKLASH") == 0)
         {
             UseBacklashSP.update(states, names, n);
@@ -3583,6 +3607,7 @@ bool EQMod::saveConfigItems(FILE *fp)
     if (PulseLimitsNP)
         PulseLimitsNP.save(fp);
     CustomSteps360NP.save(fp);
+    TxThrottleSP.save(fp);
     if (SlewSpeedsNP)
         SlewSpeedsNP.save(fp);
     if (ReverseDECSP)
